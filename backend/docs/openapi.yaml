@@ -1,0 +1,388 @@
+openapi: 3.0.3
+info:
+  title: Ride Chat API
+  description: Real-time messaging API for driver-passenger communication
+  version: 1.0.0
+  contact:
+    email: support@ridechat.com
+
+servers:
+  - url: http://localhost:3001
+    description: Development server
+  - url: https://api.ridechat.com
+    description: Production server
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+
+    Participant:
+      type: object
+      properties:
+        userId:
+          type: string
+        role:
+          type: string
+          enum: [driver, passenger]
+        name:
+          type: string
+        avatar:
+          type: string
+
+    Conversation:
+      type: object
+      properties:
+        conversationId:
+          type: string
+        participants:
+          type: array
+          items:
+            $ref: '#/components/schemas/Participant'
+        rideDetails:
+          type: object
+        lastMessage:
+          type: object
+        unreadCount:
+          type: integer
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Message:
+      type: object
+      properties:
+        messageId:
+          type: string
+        conversationId:
+          type: string
+        senderId:
+          type: string
+        senderRole:
+          type: string
+          enum: [driver, passenger]
+        type:
+          type: string
+          enum: [text, location, system]
+        text:
+          type: string
+        metadata:
+          type: object
+        status:
+          type: string
+          enum: [sent, delivered, read]
+        createdAt:
+          type: string
+          format: date-time
+        deliveredAt:
+          type: string
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      tags: [System]
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  timestamp:
+                    type: string
+
+  /api/auth/token:
+    post:
+      summary: Issue JWT token (Demo endpoint)
+      tags: [Authentication]
+      description: |
+        Demo endpoint for issuing tokens. In production, this should be 
+        replaced with proper authentication flow (OAuth, etc.)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, role]
+              properties:
+                userId:
+                  type: string
+                role:
+                  type: string
+                  enum: [driver, passenger]
+                name:
+                  type: string
+      responses:
+        '200':
+          description: Token issued successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                  userId:
+                    type: string
+                  role:
+                    type: string
+                  expiresIn:
+                    type: string
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/conversations:
+    post:
+      summary: Create a new conversation
+      tags: [Conversations]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [participants]
+              properties:
+                participants:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/Participant'
+                rideDetails:
+                  type: object
+                  properties:
+                    rideId:
+                      type: string
+                    pickupLocation:
+                      type: string
+                    dropoffLocation:
+                      type: string
+                    estimatedArrival:
+                      type: string
+                      format: date-time
+      responses:
+        '201':
+          description: Conversation created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthorized
+
+    get:
+      summary: Get user's conversations
+      tags: [Conversations]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of conversations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  conversations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Conversation'
+                  total:
+                    type: integer
+
+  /api/conversations/{conversationId}:
+    get:
+      summary: Get conversation details
+      tags: [Conversations]
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Conversation details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '404':
+          description: Conversation not found
+
+  /api/conversations/{conversationId}/messages:
+    get:
+      summary: Get message history
+      tags: [Messages]
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 30
+            minimum: 1
+            maximum: 100
+        - in: query
+          name: before
+          description: Get messages before this messageId
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Message list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Message'
+                  hasMore:
+                    type: boolean
+                  oldestMessageId:
+                    type: string
+
+    post:
+      summary: Send message (HTTP fallback)
+      tags: [Messages]
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum: [text, location, system]
+                  default: text
+                text:
+                  type: string
+                  maxLength: 2000
+                metadata:
+                  type: object
+                tempId:
+                  type: string
+      responses:
+        '201':
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+
+  /api/devices/register:
+    post:
+      summary: Register device for push notifications
+      tags: [Devices]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, deviceToken, platform]
+              properties:
+                userId:
+                  type: string
+                deviceToken:
+                  type: string
+                platform:
+                  type: string
+                  enum: [ios, android, web]
+      responses:
+        '200':
+          description: Device registered
+        '403':
+          description: Cannot register device for another user
+
+  /api/devices/unregister:
+    post:
+      summary: Unregister device
+      tags: [Devices]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, deviceToken]
+              properties:
+                userId:
+                  type: string
+                deviceToken:
+                  type: string
+      responses:
+        '200':
+          description: Device unregistered
+
+tags:
+  - name: System
+    description: System health and status
+  - name: Authentication
+    description: Authentication endpoints
+  - name: Conversations
+    description: Conversation management
+  - name: Messages
+    description: Message operations
+  - name: Devices
+    description: Device token management
